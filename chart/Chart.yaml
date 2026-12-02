@@ -2,8 +2,8 @@ apiVersion: v2
 name: gitops-promoter
 description: A Helm chart to install GitOps Promoter, a GitOps-native environment promotion tool.
 type: application
-version: 0.29.0
-appVersion: 0.50.0
+version: 0.30.0
+appVersion: 0.51.0
 keywords:
   - kubernetes
   - environment
@@ -165,6 +165,75 @@ annotations:
             {{- end -}}
             {{- printf "%s/applications?labels=%s" $baseURL (urlQueryEscape $labels) -}}
     - apiVersion: promoter.argoproj.io/v1alpha1
+      kind: ChangeTransferPolicy
+      metadata:
+        name: environment
+      spec:
+        gitRepositoryRef:
+          name: example-git-repository
+        proposedBranch: environment/dev-next
+        activeBranch: environment/dev
+        # Defaults to true when omitted
+        autoMerge: true
+        activeCommitStatuses:
+          - key: argocd-app-health
+        proposedCommitStatuses:
+          - key: security-scan
+          - key: dependents-successful
+        pullRequest:
+          labels:
+            expression: "all(Status.Proposed.CommitStatuses, {.Phase == 'success'}) ? ['lgtm'] : []"
+      status:
+        observedGeneration: 123 # compare with metadata.generation to detect stale status
+        conditions:
+          # The Ready condition indicates that the resource has been successfully reconciled, when there is an error during
+          # reconciliation, the condition will be False with a reason of ReconciliationError. When we successfully reconcile the resource,
+          # the condition will be True with a reason of ReconciliationSuccess. The Ready condition is essentially a way to show reconciliation
+          # errors to the user. This condition exists on all resources that have reconciliation logic.
+          - type: Ready
+            lastTransitionTime: 2023-10-01T00:00:00Z
+            message: Reconciliation succeeded
+            reason: ReconciliationSuccess # ReconciliationSuccess ReconciliationError, or PullRequestNotReady
+            status: "True" # "True," "False," or "Unknown"
+            observedGeneration: 123
+        proposed:
+          dry:
+            author: "Author Name <author@example.com>"
+            body: "Body of the commit message (i.e. excluding the subject line)"
+            commitTime: 2023-10-01T00:00:00Z
+            repoURL: "https://git.example.com/org/repo.git"
+            sha: "abcdef1234567890abcdef1234567890abcdef12"
+            subject: "chore: Example commit subject line"
+          hydrated:
+          # The hydrated field contains the same fields as proposed.dry.
+          note:
+            # Only drySha is populated from the hydrator git note
+            drySha: "abcdef1234567890abcdef1234567890abcdef12"
+          commitStatuses:
+            - key: example-key
+              phase: pending # pending, success, or failure
+              url: https://example.com/checks/example-key
+              description: Waiting for check
+        active:
+          dry:
+            sha: "fedcba0987654321fedcba0987654321fedcba09"
+            commitTime: 2023-09-15T00:00:00Z
+            repoURL: "https://git.example.com/org/repo.git"
+            subject: "chore: Currently deployed commit"
+          hydrated:
+          # same structure as proposed.dry
+          commitStatuses:
+            - key: argocd-app-health
+              phase: success
+        pullRequest:
+          id: "848"
+          state: open # open, closed, merged, merged-or-closed, or unknown
+          url: https://github.com/org/repo/pull/848
+          prCreationTime: 2023-10-01T00:00:00Z
+          # prMergeTime: set when merged
+          # mergedTargetSha: set once the merge is observed on the SCM; the commit the active branch points at afterwards
+          # externallyMergedOrClosed: deprecated; use status.state merged-or-closed or unknown instead
+    - apiVersion: promoter.argoproj.io/v1alpha1
       kind: ChangeTransferPolicyHistory
       metadata:
         name: example-promotion-strategy-environment-dev-history
@@ -250,75 +319,6 @@ annotations:
               mergedTargetSha: "5555555555555555555555555555555555555555"
             restoredFrom: "4444444444444444444444444444444444444444"
             restoreUnblockedAt: 2023-09-03T02:00:00Z
-    - apiVersion: promoter.argoproj.io/v1alpha1
-      kind: ChangeTransferPolicy
-      metadata:
-        name: environment
-      spec:
-        gitRepositoryRef:
-          name: example-git-repository
-        proposedBranch: environment/dev-next
-        activeBranch: environment/dev
-        # Defaults to true when omitted
-        autoMerge: true
-        activeCommitStatuses:
-          - key: argocd-app-health
-        proposedCommitStatuses:
-          - key: security-scan
-          - key: dependents-successful
-        pullRequest:
-          labels:
-            expression: "all(Status.Proposed.CommitStatuses, {.Phase == 'success'}) ? ['lgtm'] : []"
-      status:
-        observedGeneration: 123 # compare with metadata.generation to detect stale status
-        conditions:
-          # The Ready condition indicates that the resource has been successfully reconciled, when there is an error during
-          # reconciliation, the condition will be False with a reason of ReconciliationError. When we successfully reconcile the resource,
-          # the condition will be True with a reason of ReconciliationSuccess. The Ready condition is essentially a way to show reconciliation
-          # errors to the user. This condition exists on all resources that have reconciliation logic.
-          - type: Ready
-            lastTransitionTime: 2023-10-01T00:00:00Z
-            message: Reconciliation succeeded
-            reason: ReconciliationSuccess # ReconciliationSuccess ReconciliationError, or PullRequestNotReady
-            status: "True" # "True," "False," or "Unknown"
-            observedGeneration: 123
-        proposed:
-          dry:
-            author: "Author Name <author@example.com>"
-            body: "Body of the commit message (i.e. excluding the subject line)"
-            commitTime: 2023-10-01T00:00:00Z
-            repoURL: "https://git.example.com/org/repo.git"
-            sha: "abcdef1234567890abcdef1234567890abcdef12"
-            subject: "chore: Example commit subject line"
-          hydrated:
-          # The hydrated field contains the same fields as proposed.dry.
-          note:
-            # Only drySha is populated from the hydrator git note
-            drySha: "abcdef1234567890abcdef1234567890abcdef12"
-          commitStatuses:
-            - key: example-key
-              phase: pending # pending, success, or failure
-              url: https://example.com/checks/example-key
-              description: Waiting for check
-        active:
-          dry:
-            sha: "fedcba0987654321fedcba0987654321fedcba09"
-            commitTime: 2023-09-15T00:00:00Z
-            repoURL: "https://git.example.com/org/repo.git"
-            subject: "chore: Currently deployed commit"
-          hydrated:
-          # same structure as proposed.dry
-          commitStatuses:
-            - key: argocd-app-health
-              phase: success
-        pullRequest:
-          id: "848"
-          state: open # open, closed, merged, merged-or-closed, or unknown
-          url: https://github.com/org/repo/pull/848
-          prCreationTime: 2023-10-01T00:00:00Z
-          # prMergeTime: set when merged
-          # mergedTargetSha: set once the merge is observed on the SCM; the commit the active branch points at afterwards
-          # externallyMergedOrClosed: deprecated; use status.state merged-or-closed or unknown instead
     - apiVersion: promoter.argoproj.io/v1alpha1
       kind: ClusterScmProvider
       metadata:
@@ -1077,68 +1077,196 @@ annotations:
     - apiVersion: promoter.argoproj.io/v1alpha1
       kind: WebRequestCommitStatus
       metadata:
-        name: pipeline-gate
+        name: external-approval
         namespace: default
       spec:
+        # Reference to the PromotionStrategy this WebRequestCommitStatus applies to
         promotionStrategyRef:
           name: my-app
-        key: pipeline-gate
+        # Unique key for this validation; matched against proposedCommitStatuses or activeCommitStatuses
+        key: external-approval
+        # Human-readable description shown in the SCM (Go templates supported). Optional.
+        descriptionTemplate: "Waiting for external approval"
+        # URL for the commit status target link in the SCM (Go templates supported). Optional.
+        urlTemplate: ""
+        # Optional. Destinations copied onto each CommitStatus. Default is [scm]. An empty list keeps them in Kubernetes only.
+        publishTo:
+          - scm
+        # Which SHA to report on: "proposed" (default) or "active". Optional.
         reportOn: proposed
+        # HTTP request configuration; URL, headers, and body support Go templates
         httpRequest:
-          urlTemplate: "https://example.com/gate"
+          urlTemplate: "https://approvals.example.com/api/check/{{ range .PromotionStrategy.Status.Environments }}{{ if eq .Branch $.Branch }}{{ .Proposed.Hydrated.Sha }}{{ end }}{{ end }}"
           methodTemplate: GET
+          # Optional: header name -> template value
+          headerTemplates: {}
+          # Optional: request body template
+          bodyTemplate: ""
           timeout: 30s
+          # Optional: authentication (basic, bearer, oauth2, or tls with secretRef); omit if none.
+          # The referenced Secret must be labeled promoter.argoproj.io/webrequestcommitstatus-access: allowed.
+        # When the HTTP response is considered successful (phase success)
         success:
           when:
-            expression: 'Response != nil ? Response.StatusCode == 200 : Phase == "success"'
+            expression: 'Response != nil ? (Response.StatusCode == 200 && Response.Body.approved == true) : Phase == "success"'
+            # output:
+            #   expression: ""      # optional; expr returning map, stored in status.successOutput (available as SuccessOutput)
+        # Exactly one of polling or trigger must be set.
         mode:
-          context: promotionstrategy
+          # context: environments (default) — one HTTP request per environment; status.environments[] below.
+          # Use context: promotionstrategy for one shared request; then status.promotionStrategyContext is set instead.
+          context: environments
+          # Polling: single optional field. Interval (default 1m) controls how often the HTTP request runs.
           polling:
             interval: 2m
+            # Trigger: use this instead of polling for expression-based triggering.
+            # trigger:
+            #   requeueDuration: 1m     # optional, default 1m
+            #   when:
+            #     variables:            # optional; expr returning a map, exposed as Variables to expression + output below
+            #       expression: '{ "ready": true }'
+            #     expression: "Variables.ready"   # required; boolean expr deciding whether to fire the request
+            #     output:
+            #       expression: '{ tracked: Variables.ready }'  # optional; map stored in status.triggerOutput
+            #   response:               # optional
+            #     output:
+            #       expression: ""      # expr returning map, stored in status.responseOutput
+      status:
+        observedGeneration: 123 # compare with metadata.generation to detect stale status
+        conditions:
+          # The Ready condition indicates that the resource has been successfully reconciled.
+          - type: Ready
+            lastTransitionTime: 2023-10-01T00:00:00Z
+            message: Reconciliation succeeded
+            reason: ReconciliationSuccess
+            status: "True"
+            observedGeneration: 123
+        # Status per environment; populated by the controller
+        environments:
+          - branch: environment/development
+            reportedSha: abc123def456789012345678901234567890abcd
+            lastSuccessfulSha: abc123def456789012345678901234567890abcd
+            phase: success
+            lastRequest:
+              time: "2024-01-15T10:30:00Z"
+              method: GET
+              url: "https://approvals.example.com/api/check/abc123def456789012345678901234567890abcd"
+              responseStatusCode: 200
+              # triggerOutput (trigger mode): output from trigger.when.output.expression (available as TriggerOutput in expressions/templates)
+              # responseOutput (trigger + response.output): output from response.output.expression (available as ResponseOutput in expressions/templates)
+              # successOutput: output from success.when.output.expression (available as SuccessOutput in expressions/templates)
+      # --- promotionstrategy context (illustrative; use a separate WebRequestCommitStatus resource) ---
+      # spec:
+      #   promotionStrategyRef: { name: my-app }
+      #   key: pipeline-gate
+      #   descriptionTemplate: "Gate: {{ .Phase }} (use .PromotionStrategy for branch-specific text)"
+      #   reportOn: proposed
+      #   httpRequest:
+      #     urlTemplate: "https://deployments.example.com/apps/{{ .PromotionStrategy.Spec.RepositoryReference.Name }}/status"
+      #     method: GET
+      #   success:
+      #     when:
+      #       # Boolean (all envs same phase) or object { defaultPhase, environments } — see docs/gating-promotions/built-in-gates/web-request-commit-status/index.md
+      #       expression: "Response.StatusCode == 200"
+      #   mode:
+      #     context: promotionstrategy
+      #     polling:
+      #       interval: 2m
+      # status:
+      #   observedGeneration: 123
+      #   conditions:
+      #     - type: Ready
+      #       reason: ReconciliationSuccess
+      #       status: "True"
+      #       observedGeneration: 123
+      #   # status.environments is empty when context is promotionstrategy
+      #   promotionStrategyContext:
+      #     phasePerBranch:
+      #       - branch: environment/dev
+      #         phase: success
+      #       - branch: environment/staging
+      #         phase: pending
+      #     lastSuccessfulShas:
+      #       - branch: environment/dev
+      #         lastSuccessfulSha: abcdef1234567890abcdef1234567890abcdef12
+      #     lastRequest:
+      #       time: "2024-01-15T10:30:00Z"
+      #       method: GET
+      #       url: "https://deployments.example.com/apps/my-app/status"
+      #       responseStatusCode: 200
+      #     # triggerOutput / responseOutput / successOutput: JSON maps from expr output expressions
   artifacthub.io/changes: |-
     - kind: added
-      description: "03f59d0: feat: add merge commit message template for promotion PRs (#2400) (@zachaller)"
-    - kind: added
-      description: "4eccc7c: feat: render promotion merge commits as plain text (#2425) (@zachaller)"
+      description: "de7bc8e: feat(api)!: WebRequestCommitStatus add rendered httpRequest.urlTemplate to status (#2239) (@dkarpele)"
     - kind: fixed
-      description: "360c82e: fix(dashboard): classify Sass as a build dependency (#2426) (@zachaller)"
+      description: "1235d4d: fix(ctp): re-reconcile when an owned PullRequest's Ready condition catches up (#2445) (@crenshaw-dev)"
+    - kind: fixed
+      description: "0e53c42: fix: check instance ID stability in DependentsSuccessfulCommitStatus (#2452) (@crenshaw-dev)"
+    - kind: fixed
+      description: "201cdeb: fix: stop the PR create/close loop on GitHub forks owned by the parent's owner (#2373) (@crenshaw-dev)"
+    - kind: added
+      description: "768d315: docs: add local development guide (#2341) (@cjcocokrisp)"
     - kind: changed
-      description: "559b254: docs: bump manifest versions to v0.50.0 (#2427) (@github-actions[bot])"
+      description: "ad36a9c: docs: bump manifest versions to v0.51.0 (#2467) (@github-actions[bot])"
+    - kind: added
+      description: "2dc5a8a: docs: document re-hydration without a new dry SHA as accepted hydrator behavior (#2444) (@crenshaw-dev)"
     - kind: changed
-      description: "16b3978: docs: no longer an experiment! (#2396) (@crenshaw-dev)"
+      description: "c460493: chore(deps): update debian docker tag to v13.8 (#2448) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "d80bb77: chore(deps): update dependency goreleaser/goreleaser to v2.20.2 (#2402) (@gitops-promoter-renovate-bot[bot])"
+      description: "1311ddd: chore(deps): update dependency argoproj/argo-cd to v3.6.2 (#2432) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "792c79e: chore(deps): update dependency helm/helm to v4.3.2 (#2411) (@gitops-promoter-renovate-bot[bot])"
+      description: "1bf0cb5: chore(deps): update dependency argoproj/argo-cd to v3.6.3 (#2446) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "4748ea9: chore(deps): update dependency tilt-dev/tilt to v0.37.9 (#2412) (@gitops-promoter-renovate-bot[bot])"
+      description: "4c1f14d: chore(deps): update dependency goreleaser/goreleaser to v2.20.3 (#2433) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "43ade35: chore(deps): update module sigs.k8s.io/controller-runtime to v0.25.3 (#2424) (@gitops-promoter-renovate-bot[bot])"
+      description: "c695481: chore(deps): update dependency sigstore/cosign to v3.1.5 (#2447) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "b7322b9: chore(deps): update node.js to v24.22.3 (#2413) (@gitops-promoter-renovate-bot[bot])"
+      description: "aa5aa5f: chore(deps): update dependency sigstore/cosign to v3.1.6 (#2459) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "639463f: ci: bump cel.dev/expr from 0.25.3 to 0.26.0 (#2398) (@dependabot[bot])"
+      description: "7578991: chore(deps): update kubernetes platform (#2460) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "a2ab1e3: ci: bump github.com/davidmz/go-pageant from 1.0.2 to 1.1.0 (#2420) (@dependabot[bot])"
+      description: "8834cf4: chore(deps): update nilaway digest to cadf390 (#2463) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "987fc49: ci: bump github.com/gin-contrib/sse from 1.2.0 to 1.2.1 (#2392) (@dependabot[bot])"
+      description: "096f983: chore(docs): update dependency mkdocs-material to v9.8.2 (#2390) (@gitops-promoter-renovate-bot[bot])"
     - kind: changed
-      description: "056d3ec: ci: bump github.com/prometheus/common from 0.73.1 to 0.74.0 in the prometheus group (#2418) (@dependabot[bot])"
+      description: "187c2ee: ci: bump github.com/go-openapi/jsonpointer from 1.0.2 to 1.0.3 in the go-openapi group (#2437) (@dependabot[bot])"
     - kind: changed
-      description: "ca37c55: ci: bump github.com/tidwall/pretty from 1.2.2 to 1.3.0 (#2403) (@dependabot[bot])"
+      description: "01913ae: ci: bump github.com/grpc-ecosystem/grpc-gateway/v2 from 2.33.0 to 2.34.0 (#2429) (@dependabot[bot])"
     - kind: changed
-      description: "fb15224: ci: bump go.mongodb.org/mongo-driver/v2 from 2.9.2 to 2.10.0 (#2399) (@dependabot[bot])"
+      description: "91f0542: ci: bump github.com/quic-go/quic-go from 0.65.0 to 0.66.0 (#2453) (@dependabot[bot])"
     - kind: changed
-      description: "1b9254b: ci: bump go.opentelemetry.io/otel/sdk from 1.45.0 to 1.47.0 in /hack/celcost (#2409) (@dependabot[bot])"
+      description: "efb528c: ci: bump github.com/tidwall/pretty from 1.3.0 to 1.3.1 (#2450) (@dependabot[bot])"
     - kind: changed
-      description: "f2e7f9a: ci: bump go.opentelemetry.io/otel/trace from 1.45.0 to 1.47.0 in /hack/celcost (#2410) (@dependabot[bot])"
+      description: "c6ceaaf: ci: bump go.mongodb.org/mongo-driver/v2 from 2.10.0 to 2.10.1 (#2438) (@dependabot[bot])"
     - kind: changed
-      description: "7acdad5: ci: bump go.uber.org/atomic from 1.11.0 to 1.12.0 (#2394) (@dependabot[bot])"
+      description: "2843911: ci: bump go.opentelemetry.io/auto/sdk from 1.2.1 to 1.2.2 in the opentelemetry group (#2442) (@dependabot[bot])"
     - kind: changed
-      description: "ace5bb5: ci: bump sigs.k8s.io/apiserver-network-proxy/konnectivity-client from 0.37.0 to 0.37.1 (#2423) (@dependabot[bot])"
+      description: "ba01f3e: ci: bump sigs.k8s.io/apiserver-network-proxy/konnectivity-client from 0.37.1 to 0.37.2 (#2461) (@dependabot[bot])"
     - kind: changed
-      description: "9969e8f: ci: bump the github-actions group across 1 directory with 12 updates (#2421) (@dependabot[bot])"
+      description: "4885147: ci: bump the github-actions group with 4 updates (#2439) (@dependabot[bot])"
     - kind: changed
-      description: "7786304: ci: bump the golang-org-x group across 1 directory with 4 updates (#2419) (@dependabot[bot])"
+      description: "3adc07e: ci: bump the github-actions group with 7 updates (#2462) (@dependabot[bot])"
     - kind: changed
-      description: "e6268f6: ci: bump the golang-org-x group with 4 updates (#2397) (@dependabot[bot])"
+      description: "0586fcb: ci: bump the go-etcd group with 3 updates (#2435) (@dependabot[bot])"
+    - kind: changed
+      description: "2c0b8b6: ci: bump the golang-org-x group across 1 directory with 2 updates (#2436) (@dependabot[bot])"
+    - kind: changed
+      description: "2f30b9f: ci: cache Go modules and build output per job instead of through setup-go (#2331) (@crenshaw-dev)"
+    - kind: changed
+      description: "97b037c: ci: cache the Makefile-installed tools under bin/ (#2330) (@crenshaw-dev)"
+    - kind: changed
+      description: "7f4f137: perf(argocdcommitstatus): stop serializing Application events behind gate status writes (#2349) (@crenshaw-dev)"
+    - kind: changed
+      description: "e2c3c8b: perf(cache): strip managedFields from Argo CD Application informers (#2351) (@crenshaw-dev)"
+    - kind: changed
+      description: "6454077: perf(commitstatus): don't re-publish a CommitStatus the SCM already has (#2347) (@crenshaw-dev)"
+    - kind: changed
+      description: "f9e4cc2: perf(commitstatus): don't wake every unstarted ChangeTransferPolicy on a first reconcile (#2348) (@crenshaw-dev)"
+    - kind: changed
+      description: "d6abad2: perf(gates): filter PromotionStrategy watch events to what each gate reads (#2352) (@crenshaw-dev)"
+    - kind: changed
+      description: "924dd69: perf(settings): read the ControllerConfiguration from the cache without a deep copy (#2350) (@crenshaw-dev)"
+    - kind: changed
+      description: "34596c3: perf: list orphaned CommitStatuses and CTPs by controller owner index (#2434) (@zachaller)"
+    - kind: changed
+      description: "a405ace: perf: preserve Ready lastTransitionTime when the status does not change (#2345) (@crenshaw-dev)"

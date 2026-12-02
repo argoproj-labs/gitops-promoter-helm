@@ -14,7 +14,7 @@ manager:
 
   image:
     repository: quay.io/argoprojlabs/gitops-promoter
-    tag: v0.50.0
+    tag: v0.51.0
     pullPolicy: IfNotPresent
 
   ## Arguments
